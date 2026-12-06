@@ -51,5 +51,10 @@ export const FREE_CASE_COOLDOWN_MIN = 30; // бесплатный обычный
 
 export const LEVEL_BONUS = (level) => 10 + Math.min(30, Math.floor(level / 2)); // бонус за прохождение уровня
 export const BOSS_BONUS = (level) => 20 + Math.min(40, Math.floor(level / 2)); // дополнительный бонус за босса
+export const RELAY_BONUS = (level, stages) => (stages > 1 ? (stages - 1) * (15 + Math.min(25, Math.floor(level / 3))) : 0); // бонус за кольцевую эстафету
+export const TOW_ROPE_PRICE = 150; // цена спасательного троса за монеты
+export const MAX_ROPES = 99;
+export const COMBO_WINDOW_MS = 4500; // окно быстрой сборки рядов подряд
+export const COMBO_BONUS = (streak) => (streak >= 2 ? Math.min(20, (streak - 1) * 5) : 0);
 export const PASSIVE_CAP_HOURS = 8;
 export const INTERSTITIAL_EVERY = 2; // межстраничная реклама между уровнями, начиная с 4-го

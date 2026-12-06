@@ -1,13 +1,13 @@
 // Мета-прогресс: сохранение, гараж, кейсы, пассивный доход. Без DOM.
-import { MODELS, MODEL, CLASSES, CASES, STARTER, MAX_CAR_LEVEL, MAXED_REFUND, levelMult, PASSIVE_CAP_HOURS, FREE_CASE_COOLDOWN_MIN } from './config.js';
+import { MODELS, MODEL, CLASSES, CASES, STARTER, MAX_CAR_LEVEL, MAXED_REFUND, levelMult, PASSIVE_CAP_HOURS, FREE_CASE_COOLDOWN_MIN, TOW_ROPE_PRICE, MAX_ROPES } from './config.js';
 import { mulberry32 } from './logic.js';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 export function newSave(now) {
   return {
     v: SAVE_VERSION, rev: 0, savedAt: 0, deviceId: null,
-    level: 1, coins: 0,
+    level: 1, coins: 0, ropes: 1,
     garage: Object.fromEntries(STARTER.map((id) => [id, 1])), // id -> уровень машины
     lastCollect: now, freeCaseAt: 0,
     sound: true, music: true, lang: null, tutorial: false,
@@ -34,6 +34,9 @@ export function migrate(s, now) {
   const out = base;
   out.level = integer(s.level, base.level, 1, 1000000);
   out.coins = integer(s.coins, base.coins);
+  out.ropes = (typeof s.v === 'number' && s.v >= 3)
+    ? integer(s.ropes, 0, 0, MAX_ROPES)
+    : (typeof s.ropes === 'number' ? integer(s.ropes, 1, 0, MAX_ROPES) : 1);
   out.lastCollect = finite(s.lastCollect, base.lastCollect, 0, at);
   out.freeCaseAt = finite(s.freeCaseAt, 0, 0, at + FREE_CASE_COOLDOWN_MIN * 60000);
   out.sound = typeof s.sound === 'boolean' ? s.sound : base.sound;
@@ -93,9 +96,9 @@ export function pickModel(s, rnd) {
 }
 
 // D2-B: один и тот же уровень и гараж всегда дают одни модели и одну возможную награду.
-export function levelModels(s, level, tubes) {
+export function levelModels(s, level, tubes, stageIndex = 0) {
   const text = Object.entries(s.garage).sort(([a], [b]) => a.localeCompare(b)).map(([id, lvl]) => `${id}:${lvl}`).join('|');
-  let seed = (level * 100003 + 12345) >>> 0;
+  let seed = (level * 100003 + 12345 + (stageIndex > 0 ? stageIndex * 31337 : 0)) >>> 0;
   for (let i = 0; i < text.length; i++) seed = Math.imul(seed ^ text.charCodeAt(i), 16777619);
   const rnd = mulberry32(seed >>> 0);
   return tubes.map((tb) => tb.map(() => pickModel(s, rnd)));
@@ -135,4 +138,21 @@ export function useFreeCase(s, now) {
   s.freeCaseAt = now + FREE_CASE_COOLDOWN_MIN * 60000;
   s.stats.cases++;
   return grantCar(s, rollCase('common'), now);
+}
+
+// G-07: покупка и выдача спасательного троса (списывает строго мета-монеты save.coins).
+export function buyTowRope(s) {
+  const cur = typeof s.ropes === 'number' && Number.isFinite(s.ropes) ? Math.floor(s.ropes) : 0;
+  if (s.coins < TOW_ROPE_PRICE || cur >= MAX_ROPES) return false;
+  s.coins -= TOW_ROPE_PRICE;
+  s.ropes = cur + 1;
+  return true;
+}
+
+export function grantTowRope(s, count = 1, cap = MAX_ROPES) {
+  const cur = typeof s.ropes === 'number' && Number.isFinite(s.ropes) ? Math.floor(s.ropes) : 0;
+  const maxAllowed = Math.min(MAX_ROPES, Math.max(cur, cap));
+  const add = Math.max(0, Math.min(Math.floor(count), maxAllowed - cur));
+  s.ropes = cur + add;
+  return add;
 }

@@ -1,9 +1,10 @@
 // DOM-интерфейс: HUD, гараж, кейсы с рулеткой, настройки, экран победы.
-import { MODELS, MODEL, CLASSES, CLASS_ORDER, CASES, COLORS, MAX_CAR_LEVEL, PASSIVE_CAP_HOURS } from './config.js';
+import { MODELS, MODEL, CLASSES, CLASS_ORDER, CASES, COLORS, MAX_CAR_LEVEL, PASSIVE_CAP_HOURS, TOW_ROPE_PRICE, MAX_ROPES } from './config.js';
 import { carCoin, carIncome, carValue, garageValue, incomePerHour, pendingIncome, collectIncome, passiveFull,
   buyCase, rollCase, grantCar, freeCaseReady, useFreeCase } from './meta.js';
 import { svgFor, CASE_SVG } from './cars.js';
 import { svgURL } from './render.js';
+import { showroomURL, caseArtURL } from './assets.js';
 import { platform } from './platform.js';
 import { t, setLang, getLang, LANGS } from './i18n.js';
 import { sfx, setMuted } from './audio.js';
@@ -19,10 +20,13 @@ const now = () => platform.now();
 const homeColor = (id) => COLORS[MODELS.findIndex((m) => m.id === id) % COLORS.length];
 const urlCache = new Map();
 const carURL = (id, color = homeColor(id)) => {
+  const sr = showroomURL(id);
+  if (sr) return sr;
   const k = id + color;
   if (!urlCache.has(k)) urlCache.set(k, svgURL(svgFor(id, color)));
   return urlCache.get(k);
 };
+const carImgClass = (id) => (showroomURL(id) ? 'car-art is-wide' : 'car-art is-top');
 
 function el(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
 const icon = (name) => `<svg class="ico" aria-hidden="true" focusable="false"><use href="#i-${name}"/></svg>`;
@@ -34,6 +38,13 @@ function restoreFocus() {
   returnFocus = null;
   if (target?.isConnected && target.getClientRects().length) { target.focus({ preventScroll: true }); return true; }
   return false;
+}
+
+function focusOverlay(next) {
+  if (activeOverlay !== next) return;
+  const target = next.querySelector('[data-autofocus]:not([disabled])') || next.querySelector(FOCUSABLE);
+  if (target) target.focus({ preventScroll: true });
+  else { next.tabIndex = -1; next.focus({ preventScroll: true }); }
 }
 
 function overlay(id) {
@@ -49,11 +60,9 @@ function overlay(id) {
     o.toggleAttribute('aria-hidden', hide);
   });
   activeOverlay = next;
+  focusOverlay(next);
   requestAnimationFrame(() => {
-    if (activeOverlay !== next) return;
-    const target = next.querySelector('[data-autofocus]:not([disabled])') || next.querySelector(FOCUSABLE);
-    if (target) target.focus({ preventScroll: true });
-    else { next.tabIndex = -1; next.focus({ preventScroll: true }); }
+    if (activeOverlay === next && !next.contains(document.activeElement)) focusOverlay(next);
   });
 }
 
@@ -80,7 +89,7 @@ function hideOverlay(id, restore = false) {
 
 document.addEventListener('keydown', (e) => {
   if (!activeOverlay || activeOverlay.classList.contains('hidden')) return;
-  if (e.key === 'Escape' && ['garage', 'cases', 'settings', 'restartConfirm'].includes(activeOverlay.id)) {
+  if (e.key === 'Escape' && ['garage', 'cases', 'settings', 'restartConfirm', 'ropeModal'].includes(activeOverlay.id)) {
     e.preventDefault(); sfx.tap(); closeAll(); return;
   }
   if (e.key !== 'Tab') return;
@@ -95,12 +104,13 @@ document.addEventListener('keydown', (e) => {
 let toastTimer;
 let winResolve = null, winTotal = 0;
 let casePending = false, spinning = false;
-let lastBossKey = '';
+let lastBossKey = '', lastRelayKey = '';
 
 function refreshPanels() {
   if (!ctx) return;
   if (!$('garage').classList.contains('hidden')) renderIncome();
   if (!$('cases').classList.contains('hidden')) renderCases();
+  if (!$('ropeModal').classList.contains('hidden')) ui.refreshRopeModal();
 }
 
 async function rewarded(apply) {
@@ -115,8 +125,20 @@ export const ui = {
     $('undo').onclick = () => ctx.actions.undo();
     $('hint').onclick = () => ctx.actions.hint();
     $('extra').onclick = () => ctx.actions.extraLane();
-    $('restart').onclick = () => { if (!ctx.game.busy() && !ctx.game.rewardedPending()) overlay('restartConfirm'); };
+    $('rope').onclick = () => ctx.actions.toggleRope();
+    $('ropeBuyCoins').onclick = () => ctx.actions.buyRopeCoins();
+    $('ropeWatchAd').onclick = () => ctx.actions.buyRopeAd();
+    $('restart').onclick = () => {
+      if (ctx.game.busy() || ctx.game.rewardedPending() || ctx.game.transitioning?.()) return;
+      const relay = ctx.game.relay?.();
+      const multiStage = Boolean(relay && relay.stageIndex > 0);
+      $('restartStage').classList.toggle('hidden', !multiStage);
+      $('restartText').textContent = t(multiStage ? 'restartRelayText' : 'restartText');
+      $('restartAccept').textContent = t(multiStage ? 'restartFull' : 'restartAction');
+      overlay('restartConfirm');
+    };
     $('restartCancel').onclick = () => { sfx.tap(); closeAll(); };
+    $('restartStage').onclick = () => { sfx.tap(); closeAll(); ctx.actions.restartStage(); };
     $('restartAccept').onclick = () => { sfx.tap(); closeAll(); ctx.actions.restart(); };
     $('retryBoss').onclick = () => {
       if (ctx.game.busy() || ctx.game.rewardedPending()) return;
@@ -142,15 +164,91 @@ export const ui = {
     $('lvl').textContent = `${t('level')} ${s.level}`;
     $('gvText').textContent = `${t('value')}: ${fmt(garageValue(s))}`;
     $('coinCount').textContent = fmt(s.coins + ctx.game.pendingCoins());
+    const busyUI = ctx.game.rewardedPending() || Boolean(ctx.game.transitioning?.());
     $('undo').disabled = !ctx.actions.canUndo();
-    $('restart').disabled = ctx.game.rewardedPending();
-    $('hint').disabled = ctx.game.rewardedPending();
-    $('extra').disabled = ctx.game.rewardedPending() || ctx.actions.extraUsed();
+    $('restart').disabled = busyUI;
+    $('hint').disabled = busyUI;
+    $('extra').disabled = busyUI || ctx.actions.extraUsed();
     $('next').disabled = ctx.game.rewardedPending();
     $('x2').disabled = ctx.game.rewardedPending();
     $('garageBadge').classList.toggle('hidden', pendingIncome(s, now()) < 20 && !passiveFull(s, now()));
     $('casesBadge').classList.toggle('hidden', !(freeCaseReady(s, now()) || s.coins >= CASES.common.price));
     ui.refreshBoss(ctx.game.boss?.());
+    ui.refreshRelay(ctx.game.relay?.());
+    ui.refreshRope(ctx.game.ropeInfo?.());
+  },
+
+  pulseCoins() {
+    const c = $('coins');
+    if (!c) return;
+    c.classList.remove('coin-pop');
+    void c.offsetWidth;
+    c.classList.add('coin-pop');
+  },
+
+  refreshRelay(relay) {
+    if (!relay || relay.totalStages < 2) {
+      if (lastRelayKey === 'none') return;
+      lastRelayKey = 'none';
+      $('relayTag').classList.add('hidden');
+      $('relayHud').classList.add('hidden');
+      $('relayHud').innerHTML = '';
+      return;
+    }
+    const doneSet = new Set(relay.completedStages || []);
+    const key = `${relay.stageIndex}|${relay.totalStages}|${[...doneSet].join(',')}|${getLang()}`;
+    if (key === lastRelayKey) return;
+    lastRelayKey = key;
+    $('relayTag').classList.remove('hidden');
+    const hud = $('relayHud');
+    hud.classList.remove('hidden');
+    const parts = [];
+    for (let i = 0; i < relay.totalStages; i++) {
+      if (i > 0) parts.push('<span class="relay-arrow" aria-hidden="true">→</span>');
+      const cls = doneSet.has(i) ? 'done' : i === relay.stageIndex ? 'active' : '';
+      parts.push(`<span class="relay-step ${cls}">${i + 1}</span>`);
+    }
+    hud.innerHTML = parts.join('');
+    hud.setAttribute('aria-label', t('relayStageAria', { n: relay.stageIndex + 1, total: relay.totalStages }));
+  },
+
+  refreshRope(info) {
+    const btn = $('rope'), bar = $('bar');
+    if (!info || !info.visible) {
+      btn.classList.add('hidden');
+      btn.classList.remove('active', 'empty');
+      btn.setAttribute('aria-pressed', 'false');
+      bar.classList.remove('has-rope');
+      return;
+    }
+    btn.classList.remove('hidden');
+    bar.classList.add('has-rope');
+    $('ropeCount').textContent = String(info.count);
+    btn.classList.toggle('active', Boolean(info.active));
+    btn.classList.toggle('empty', info.count <= 0);
+    btn.setAttribute('aria-pressed', info.active ? 'true' : 'false');
+    btn.setAttribute('aria-label', info.active ? t('ropeActiveAria') : `${t('towRope')}: ${info.count}`);
+    btn.disabled = Boolean(info.disabled);
+  },
+
+  refreshRopeModal() {
+    const s = S();
+    const pending = ctx.game.rewardedPending();
+    const ropes = typeof s.ropes === 'number' ? s.ropes : 0;
+    $('ropeBalance').innerHTML = `${icon('coin')}<span>${t('ropeBalance', { n: fmt(s.coins) })}</span>`;
+    $('ropeBuyCoins').innerHTML = `${t('ropeBuy')} · ${icon('coin')}<span>${fmt(TOW_ROPE_PRICE)}</span>`;
+    $('ropeBuyCoins').disabled = pending || s.coins < TOW_ROPE_PRICE || ropes >= MAX_ROPES;
+    $('ropeWatchAd').innerHTML = `${t('ropeWatchAd')} <i>AD</i>`;
+    $('ropeWatchAd').disabled = pending || ropes >= MAX_ROPES;
+  },
+
+  openRopeModal() {
+    ui.refreshRopeModal();
+    overlay('ropeModal');
+  },
+
+  closeRopeModal(restore = true) {
+    hideOverlay('ropeModal', restore);
   },
 
   refreshBoss(boss) {
@@ -203,12 +301,12 @@ export const ui = {
 
   isOpen: () => [...document.querySelectorAll('.overlay')].some((o) => !o.classList.contains('hidden')),
 
-  showWin(total, bossBonus = 0) {
+  showWin(total, bonus = 0, bonusKey = 'bossBonus') {
     winTotal = total;
     $('winSum').innerHTML = `${icon('coin')}<span>+${fmt(total)}</span>`;
     const note = $('winBossNote');
-    if (bossBonus > 0) {
-      note.textContent = t('bossBonus', { n: fmt(bossBonus) });
+    if (bonus > 0) {
+      note.textContent = t(bonusKey, { n: fmt(bonus) });
       note.classList.remove('hidden');
     } else {
       note.textContent = '';
@@ -275,7 +373,13 @@ function applyTexts() {
   document.querySelectorAll('[data-t]').forEach((e) => (e.textContent = t(e.dataset.t)));
   document.querySelectorAll('[data-aria]').forEach((e) => e.setAttribute('aria-label', t(e.dataset.aria)));
   lastBossKey = '';
-  if (ctx) ui.refreshBoss(ctx.game.boss?.());
+  lastRelayKey = '';
+  if (ctx) {
+    ui.refreshBoss(ctx.game.boss?.());
+    ui.refreshRelay(ctx.game.relay?.());
+    ui.refreshRope(ctx.game.ropeInfo?.());
+    if (!$('ropeModal').classList.contains('hidden')) ui.refreshRopeModal();
+  }
   if (ctx && !$('cases').classList.contains('hidden')) renderCases();
 }
 
@@ -290,7 +394,7 @@ function openGarage() {
       card.style.setProperty('--cls', CLASSES[cls].color);
       card.innerHTML = `
         <div class="cls">${t(cls)}</div>
-        <img src="${carURL(m.id)}" alt="">
+        <div class="car-stage"><img class="${carImgClass(m.id)}" src="${carURL(m.id)}" alt=""></div>
         <div class="name">${lvl ? t('m_' + m.id) : '???'}</div>
         ${lvl ? `<div class="stats"><b>${t('lv')} ${lvl}${lvl >= MAX_CAR_LEVEL ? ' ' + icon('star') : ''}</b>
           <span>+${carIncome(m.id, lvl)}${t('perHour')}</span><span class="coin-line">${icon('coin')}${carCoin(m.id, lvl)} ${t('perCar')}</span></div>` : ''}`;
@@ -347,7 +451,9 @@ function renderCases() {
       if (c) box.replaceChild(card, c); else box.append(card);
       c = card;
     }
-    c.querySelector('.case-art').src = svgURL(it.art);
+    const img = c.querySelector('.case-art');
+    const artSrc = caseArtURL(it.key) || svgURL(it.art);
+    if (img.getAttribute('src') !== artSrc) img.src = artSrc;
     c.querySelector('h3').textContent = it.title;
     c.querySelector('.odds').innerHTML = Object.entries(it.odds).filter(([, p]) => p > 0)
       .map(([cl, p]) => `<span style="color:${CLASSES[cl].color}">${t(cl)} ${p}%</span>`).join('');
@@ -405,7 +511,7 @@ function spin(caseType, res, title, onDone) {
     const id = i === WIN ? res.id : rollCase(caseType === 'rare' ? 'rare' : 'common');
     const it = el('div', 'spin-item');
     it.style.setProperty('--cls', CLASSES[MODEL[id].cls].color);
-    it.innerHTML = `<img src="${carURL(id)}" alt="">`;
+    it.innerHTML = `<img class="${carImgClass(id)}" src="${carURL(id)}" alt="">`;
     strip.append(it);
   }
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -454,7 +560,7 @@ function showResult(res, onDone, caseType) {
   const lvl = S().garage[res.id];
   r.innerHTML = `
     <div class="res-head">${res.isNew ? t('newCar') : res.maxed ? t('maxed', { n: res.coins }) : t('dupe', { n: res.level })}${res.maxed ? icon('coin') : ''}</div>
-    <img src="${carURL(res.id)}" alt="">
+    <div class="res-stage"><img class="${carImgClass(res.id)}" src="${carURL(res.id)}" alt=""></div>
     <div class="res-cls">${t(m.cls)}</div>
     <div class="res-name">${t('m_' + res.id)}</div>
     <div class="res-stats">+${carIncome(res.id, lvl)}${t('perHour')} · <span class="coin-line">${icon('coin')}${carCoin(res.id, lvl)} ${t('perCar')}</span> · ${t('value')} ${fmt(carValue(res.id, lvl))}</div>`;
