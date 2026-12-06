@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Цветная парковка</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%231d3b3a'/><path d='M18 65V45l10-25h44l10 25v20M18 45h64' fill='none' stroke='%23ffd166' stroke-width='8'/></svg>">
+  <link rel="stylesheet" href="style.css">
+  <script>window.__PLATFORM__='local'</script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 5v2M12 17v2"/></symbol>
+      <symbol id="i-car" viewBox="0 0 24 24"><path d="M4 16v-5l2-5h12l2 5v5M4 11h16M7 16v2M17 16v2"/><circle cx="7.5" cy="14" r="1"/><circle cx="16.5" cy="14" r="1"/></symbol>
+      <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M5 12h8a6 6 0 0 1 6 6"/></symbol>
+      <symbol id="i-restart" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-1 5M20 4v7h-7"/></symbol>
+      <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M8 14a6 6 0 1 1 8 0c-1 1-1 2-1 2H9s0-1-1-2Z"/></symbol>
+      <symbol id="i-parking" viewBox="0 0 24 24"><path d="M7 20V4h6a5 5 0 0 1 0 10H7M7 14h6M5 20h4"/></symbol>
+      <symbol id="i-gift" viewBox="0 0 24 24"><path d="M4 10h16v10H4zM2 6h20v4H2zM12 6v14M12 6c-4 0-6-1-6-3 0-1 1-2 2-2 3 0 4 5 4 5ZM12 6c4 0 6-1 6-3 0-1-1-2-2-2-3 0-4 5-4 5Z"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+      <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.5 6 .9-4.3 4.2 1 6-5.4-2.8-5.4 2.8 1-6-4.3-4.2 6-.9L12 3Z"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+      <symbol id="i-route" viewBox="0 0 24 24"><circle cx="5.5" cy="18.5" r="2.5"/><path d="M8 18.5h8a3.25 3.25 0 0 0 0-6.5H8a3.25 3.25 0 0 1 0-6.5h9.5"/><path d="m15 3 2.5 2.5L15 8"/></symbol>
+      <symbol id="i-crown" viewBox="0 0 24 24"><path d="M3 18h18M4 15 3 7l5 4 4-6 4 6 5-4-1 8H4Z"/></symbol>
+    </defs>
+  </svg>
+  <div id="top">
+    <div>
+      <div id="lvlRow"><div id="lvl"></div><span id="bossTag" class="boss-tag hidden"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-crown"/></svg><span data-t="bossTag"></span></span></div>
+      <div id="gv" class="sub"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-car"/></svg><span id="gvText"></span></div>
+    </div>
+    <div id="bossHud" class="pill boss-pill hidden" role="status" aria-live="off"><svg class="ico" aria-hidden="true" focusable="false"><use id="bossHudIcon" href="#i-clock"/></svg><span id="bossHudText"></span></div>
+    <div id="coins" class="pill"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-coin"/></svg><span id="coinCount"></span></div>
+    <button id="settingsBtn" class="icon" data-aria="settings" aria-label="Настройки"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-settings"/></svg></button>
+  </div>
+  <canvas id="cv" tabindex="0" role="group" data-aria="parkingControls" aria-label="Парковка" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Enter Space"></canvas>
+  <div id="bar">
+    <button id="undo" class="sm" data-aria="undo" aria-label="Отменить"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-undo"/></svg></button>
+    <button id="restart" class="sm" data-aria="restartAction" aria-label="Начать заново"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-restart"/></svg></button>
+    <button id="hint" class="sm" data-aria="hint" aria-label="Подсказка"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-bulb"/></svg><i>AD</i></button>
+    <button id="extra" class="sm" data-aria="extraLane" aria-label="Дополнительная полоса"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-parking"/></svg><b class="plus">+</b><i>AD</i></button>
+    <button id="garageBtn" class="nav"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-car"/></svg><span data-t="garage"></span><b id="garageBadge" class="badge hidden"></b></button>
+    <button id="casesBtn" class="nav"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-gift"/></svg><span data-t="cases"></span><b id="casesBadge" class="badge hidden"></b></button>
+  </div>
+
+  <div id="saveConflict" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="saveConflictTitle">
+    <div class="card">
+      <h2 id="saveConflictTitle" data-t="saveConflict"></h2>
+      <p id="saveConflictText" class="muted" data-t="saveConflictText"></p>
+      <div class="save-choices">
+        <button id="useLocal"><b id="localSaveLabel"></b><span id="localSaveInfo"></span></button>
+        <button id="useCloud"><b id="cloudSaveLabel"></b><span id="cloudSaveInfo"></span></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="restartConfirm" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="restartTitle">
+    <div class="card">
+      <h2 id="restartTitle" data-t="restartTitle"></h2>
+      <p class="muted" data-t="restartText"></p>
+      <div class="row">
+        <button id="restartCancel" data-t="cancel" data-autofocus></button>
+        <button id="restartAccept" class="primary" data-t="restartAction"></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="win" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="winTitle">
+    <div class="card">
+      <h2 id="winTitle" data-t="win"></h2>
+      <p class="muted" data-t="earned"></p>
+      <p id="winSum" class="big"></p>
+      <p id="winBossNote" class="boss-note hidden"></p>
+      <div class="row">
+        <button id="x2" class="ad"></button>
+        <button id="next" class="primary" data-t="next" data-autofocus></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="lose" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="loseTitle">
+    <div class="card">
+      <h2 id="loseTitle"></h2>
+      <p id="loseText" class="muted"></p>
+      <div class="row">
+        <button id="retryBoss" class="primary" data-t="retryFree" data-autofocus></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="garage" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="garageTitle">
+    <div class="panel">
+      <header><h2 id="garageTitle" data-t="garage"></h2><button class="icon" data-close data-aria="close" aria-label="Закрыть"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button></header>
+      <div class="income">
+        <div class="income-row"><b id="gValue"></b><span id="gIncome"></span></div>
+        <div class="progress"><div id="gBar"></div></div>
+        <div id="gFull" class="warn hidden" data-t="full"></div>
+        <div class="row"><button id="collect" class="primary"></button><button id="collect2" class="ad">×2<i>AD</i></button></div>
+      </div>
+      <div id="garageGrid" class="grid"></div>
+    </div>
+  </div>
+
+  <div id="cases" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="casesTitle">
+    <div class="panel">
+      <header><h2 id="casesTitle" data-t="cases"></h2><button class="icon" data-close data-aria="close" aria-label="Закрыть"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button></header>
+      <div id="caseList"></div>
+    </div>
+  </div>
+
+  <div id="spin" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="spinTitle">
+    <div class="card wide">
+      <h2 id="spinTitle"></h2>
+      <div id="spinWindow"><div id="strip"></div><div class="marker"></div></div>
+      <button id="speedSpin" class="hidden" data-t="speedUp"></button>
+      <div id="result" class="hidden"></div>
+    </div>
+  </div>
+
+  <div id="settings" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="card">
+      <header><h2 id="settingsTitle" data-t="settings"></h2><button class="icon" data-close data-aria="close" aria-label="Закрыть"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button></header>
+      <div class="set-row"><span data-t="sound"></span><button id="soundBtn"></button></div>
+      <div class="set-row"><span data-t="language"></span><div id="langs"></div></div>
+    </div>
+  </div>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
