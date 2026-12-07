@@ -48,6 +48,7 @@ function focusOverlay(next) {
 }
 
 function overlay(id) {
+  if (id !== 'spin' && spinning) cancelSpin?.();
   const next = $(id);
   if (activeOverlay === next && !next.classList.contains('hidden')) return;
   if (!activeOverlay) {
@@ -67,6 +68,7 @@ function overlay(id) {
 }
 
 function closeAll(restore = true) {
+  if (spinning) cancelSpin?.();
   document.querySelectorAll('.overlay').forEach((o) => { o.classList.add('hidden'); o.setAttribute('aria-hidden', 'true'); });
   activeOverlay = null;
   ui.refresh();
@@ -77,6 +79,7 @@ function closeAll(restore = true) {
 }
 
 function hideOverlay(id, restore = false) {
+  if (id === 'spin' && spinning) cancelSpin?.();
   const node = $(id);
   if (!node) return;
   const wasActive = activeOverlay === node;
@@ -104,6 +107,7 @@ document.addEventListener('keydown', (e) => {
 let toastTimer;
 let winResolve = null, winTotal = 0;
 let casePending = false, spinning = false;
+let cancelSpin = null;
 let lastBossKey = '', lastRelayKey = '';
 
 function refreshPanels() {
@@ -129,7 +133,7 @@ export const ui = {
     $('ropeBuyCoins').onclick = () => ctx.actions.buyRopeCoins();
     $('ropeWatchAd').onclick = () => ctx.actions.buyRopeAd();
     $('restart').onclick = () => {
-      if (ctx.game.busy() || ctx.game.rewardedPending() || ctx.game.transitioning?.()) return;
+      if (ctx.game.busy() || ctx.game.rewardedPending() || ctx.game.hintPending?.() || ctx.game.transitioning?.() || ctx.game.finishing?.()) return;
       const relay = ctx.game.relay?.();
       const multiStage = Boolean(relay && relay.stageIndex > 0);
       $('restartStage').classList.toggle('hidden', !multiStage);
@@ -138,15 +142,30 @@ export const ui = {
       overlay('restartConfirm');
     };
     $('restartCancel').onclick = () => { sfx.tap(); closeAll(); };
-    $('restartStage').onclick = () => { sfx.tap(); closeAll(); ctx.actions.restartStage(); };
-    $('restartAccept').onclick = () => { sfx.tap(); closeAll(); ctx.actions.restart(); };
+    $('restartStage').onclick = () => {
+      if (ctx.game.busy() || ctx.game.finishing?.()) { closeAll(); return; }
+      sfx.tap(); closeAll(); ctx.actions.restartStage();
+    };
+    $('restartAccept').onclick = () => {
+      if (ctx.game.busy() || ctx.game.finishing?.()) { closeAll(); return; }
+      sfx.tap(); closeAll(); ctx.actions.restart();
+    };
     $('retryBoss').onclick = () => {
       if (ctx.game.busy() || ctx.game.rewardedPending()) return;
       sfx.tap(); ui.hideLose(); ctx.actions.restart();
     };
-    $('garageBtn').onclick = () => { sfx.tap(); openGarage(); };
-    $('casesBtn').onclick = () => { sfx.tap(); openCases(); };
-    $('settingsBtn').onclick = () => { sfx.tap(); openSettings(); };
+    $('garageBtn').onclick = () => {
+      if (ctx.game.rewardedPending() || ctx.game.hintPending?.() || ctx.game.transitioning?.() || ctx.game.finishing?.()) return;
+      sfx.tap(); openGarage();
+    };
+    $('casesBtn').onclick = () => {
+      if (ctx.game.rewardedPending() || ctx.game.hintPending?.() || ctx.game.transitioning?.() || ctx.game.finishing?.()) return;
+      sfx.tap(); openCases();
+    };
+    $('settingsBtn').onclick = () => {
+      if (ctx.game.rewardedPending() || ctx.game.hintPending?.() || ctx.game.transitioning?.() || ctx.game.finishing?.()) return;
+      sfx.tap(); openSettings();
+    };
     document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => { sfx.tap(); closeAll(); }));
     $('next').onclick = () => { if (!ctx.game.rewardedPending()) finishWin(1); };
     $('x2').onclick = () => {
@@ -163,12 +182,23 @@ export const ui = {
     const s = S();
     $('lvl').textContent = `${t('level')} ${s.level}`;
     $('gvText').textContent = `${t('value')}: ${fmt(garageValue(s))}`;
-    $('coinCount').textContent = fmt(s.coins + ctx.game.pendingCoins());
-    const busyUI = ctx.game.rewardedPending() || Boolean(ctx.game.transitioning?.());
-    $('undo').disabled = !ctx.actions.canUndo();
-    $('restart').disabled = busyUI;
-    $('hint').disabled = busyUI;
-    $('extra').disabled = busyUI || ctx.actions.extraUsed();
+    const pending = ctx.game.boss?.()?.failed ? 0 : ctx.game.pendingCoins();
+    const coinEl = $('coinCount');
+    if (pending > 0) {
+      coinEl.innerHTML = `${fmt(s.coins)}<small class="coin-pending">+${fmt(pending)}</small>`;
+    } else {
+      coinEl.textContent = fmt(s.coins);
+    }
+    const finishing = Boolean(ctx.game.finishing?.());
+    const busyUI = ctx.game.rewardedPending() || Boolean(ctx.game.hintPending?.()) || Boolean(ctx.game.transitioning?.());
+    const lockPlayUI = busyUI || ctx.game.busy() || finishing;
+    $('undo').disabled = !ctx.actions.canUndo() || ctx.game.busy();
+    $('restart').disabled = lockPlayUI;
+    $('hint').disabled = lockPlayUI;
+    $('extra').disabled = lockPlayUI || ctx.actions.extraUsed();
+    $('garageBtn').disabled = busyUI || finishing;
+    $('casesBtn').disabled = busyUI || finishing;
+    $('settingsBtn').disabled = busyUI || finishing;
     $('next').disabled = ctx.game.rewardedPending();
     $('x2').disabled = ctx.game.rewardedPending();
     $('garageBadge').classList.toggle('hidden', pendingIncome(s, now()) < 20 && !passiveFull(s, now()));
@@ -496,6 +526,14 @@ async function openCase(key) {
 function spin(caseType, res, title, onDone) {
   if (spinning) return;
   spinning = true;
+  let finished = false, timer = null, speedTimer = null;
+  cancelSpin = () => {
+    finished = true;
+    clearTimeout(timer);
+    clearTimeout(speedTimer);
+    spinning = false;
+    cancelSpin = null;
+  };
   overlay('spin');
   $('spinTitle').textContent = title || t(caseType === 'rare' ? 'case_rare' : 'case_common');
   $('result').classList.add('hidden');
@@ -515,6 +553,7 @@ function spin(caseType, res, title, onDone) {
     strip.append(it);
   }
   requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (finished || !spinning) return;
     // BUG-09: offsetWidth и gap из computed style не зависят от pop-анимации оверлея (transform: scale).
     const gap = parseFloat(getComputedStyle(strip).gap) || 0;
     const item = strip.children[0].offsetWidth + gap;
@@ -525,28 +564,30 @@ function spin(caseType, res, title, onDone) {
     strip.style.transform = `translateX(${-target}px)`;
     let lastIdx = -1;
     const tick = () => {
+      if (finished || !spinning || !$('result').classList.contains('hidden') || $('spin').classList.contains('hidden')) return;
       const m = new DOMMatrixReadOnly(getComputedStyle(strip).transform);
       const idx = Math.floor((-m.m41 + vw / 2) / item);
       if (idx !== lastIdx) { lastIdx = idx; sfx.tick(); }
-      if (!$('result').classList.contains('hidden') || $('spin').classList.contains('hidden')) return;
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
-    let finished = false;
     const finish = () => {
-      if (finished) return;
-      finished = true; clearTimeout(timer); speed.disabled = true;
+      if (finished || !spinning) return;
+      finished = true;
+      clearTimeout(timer);
+      clearTimeout(speedTimer);
+      speed.disabled = true;
       showResult(res, onDone, caseType);
     };
-    const timer = setTimeout(finish, 4400);
+    timer = setTimeout(finish, 4400);
     speed.disabled = false;
     speed.onclick = () => {
-      if (finished) return;
+      if (finished || !spinning) return;
       speed.disabled = true;
       for (const a of strip.getAnimations()) a.playbackRate = 6;
       strip.style.transitionDuration = '0.7s';
       clearTimeout(timer);
-      setTimeout(finish, 720);
+      speedTimer = setTimeout(finish, 720);
     };
   }));
 }
@@ -568,6 +609,7 @@ function showResult(res, onDone, caseType) {
   const ok = el('button', 'primary', t('great'));
   ok.onclick = () => {
     sfx.tap();
+    cancelSpin?.();
     spinning = false;
     closeAll(false); // прячем spin, сохраняя точку возврата фокуса
     onDone?.();

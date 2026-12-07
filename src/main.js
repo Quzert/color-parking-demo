@@ -36,6 +36,7 @@ function syncBusy() { S.busy = S.moving.length + S.departing.length; }
 let levelWorker = null, workerRequest = null, solveRequest = null, workerRequestId = 0, workerError = null;
 let preparedLevel = 0, preparedState = null, preparedRelayStages = null;
 let hintPending = false, bossLastTick = null, lastTimerPersistSec = -1, loseShown = false, stageLoading = false;
+let winTimer = null, loseTimer = null;
 const isTransitioning = () => Boolean(S.relayTransition || stageLoading);
 
 function failLevelWorker(worker, error) {
@@ -147,7 +148,9 @@ function ropeInfo() {
 export const game = {
   get save() { return save; }, persist, pendingCoins: () => S.levelCoins, busy: () => S.busy > 0,
   rewardedPending: () => rewardedPending, hintPending: () => hintPending, boss: () => S.boss,
-  relay: () => S.relay, transitioning: isTransitioning, ropeInfo, runRewarded,
+  relay: () => S.relay, transitioning: isTransitioning,
+  finishing: () => Boolean(S.won || loseShown || S.boss?.failed || (S.st && isSolved(S.st)) || platform.isAdActive()),
+  ropeInfo, runRewarded,
 };
 
 function isBossTimerRunning() {
@@ -178,6 +181,8 @@ async function runRewarded(apply) {
 
 // ---------- уровень ----------
 async function startLevel(fresh = false) {
+  clearTimeout(winTimer); winTimer = null;
+  clearTimeout(loseTimer); loseTimer = null;
   stageLoading = true;
   ui.refresh();
   try {
@@ -442,13 +447,21 @@ function move(a, b) {
   const isTow = isTopBroken(st, a);
   const lenA = st.tubes[a].length, lenB = st.tubes[b].length;
   const now = performance.now(), speed = L.cw * 0.028 * FAST; // пикселей в мс
+  let readyAt = now;
+  for (const x of S.moving) {
+    if ((x.lane === a && x.slot >= lenA - n) || (x.rope && x.rope.tractorLane === a && x.rope.tractorSlot >= lenA - n)) {
+      readyAt = Math.max(readyAt, x.t0 + x.dur);
+    }
+  }
   for (let k = 0; k < n; k++) {
-    const path = movePath(L, a, lenA - 1 - k, b, lenB + k);
+    const srcSlot = lenA - 1 - k;
+    const path = movePath(L, a, srcSlot, b, lenB + k);
     const baseDur = Math.max(380 / FAST, Math.min(800, path.total / speed));
     const dur = isTow ? Math.max(520 / FAST, Math.min(960, baseDur * 1.35)) : baseDur;
     S.moving.push({
-      path, t0: now + (k * STAGGER) / FAST, dur,
-      color: st.tubes[a][lenA - 1 - k], model: S.models[a][lenA - 1 - k],
+      path, t0: readyAt + (k * STAGGER) / FAST, dur,
+      color: st.tubes[a][srcSlot], model: S.models[a][srcSlot],
+      fromLane: a, fromSlot: srcSlot,
       lane: b, slot: lenB + k, tow: isTow, broken: isTow,
     });
     S.reserved.add(`${b}:${lenB + k}`);
@@ -571,10 +584,11 @@ function depart(lane, { comboAllowed = true } = {}) {
   syncBusy();
   S.floaters.push({ coins, x: ln.cx, y: (ln.y0 + ln.y1) / 2, t0: performance.now() });
   spawnCoinFlights(ln.cx, (ln.y0 + ln.y1) / 2, Math.min(6, Math.max(4, Math.round(coins / 2))), performance.now() + 140 / FAST);
+  let bonus = 0;
   if (comboAllowed && prevDone >= 1 && tStart <= S.combo.until) {
     S.combo.count = Math.min(5, S.combo.count + 1);
     S.combo.until = tStart + COMBO_WINDOW_MS / FAST;
-    const bonus = COMBO_BONUS(S.combo.count);
+    bonus = COMBO_BONUS(S.combo.count);
     S.levelCoins += bonus;
     for (const c of S.carriers) c.flashUntil = Math.max(c.flashUntil || 0, tStart + 950 / FAST);
     setTimeout(() => sfx.combo(S.combo.count), 220 / FAST);
@@ -586,6 +600,14 @@ function depart(lane, { comboAllowed = true } = {}) {
   } else if (comboAllowed) {
     S.combo.count = 1;
     S.combo.until = tStart + COMBO_WINDOW_MS / FAST;
+  }
+  const earnedDelta = coins + bonus;
+  for (const h of S.history) {
+    if (isComplete(h.st.tubes[lane]) && !h.done.has(lane)) {
+      h.done.add(lane);
+      h.coins += earnedDelta;
+      if (comboAllowed) h.combo = { ...S.combo };
+    }
   }
   setTimeout(sfx.complete, 120);
   setTimeout(sfx.coin, 450);
@@ -631,6 +653,7 @@ function afterAnimations() {
 function win() {
   if (S.won || loseShown) return;
   S.won = true; S.ropeMode = false;
+  ui.refresh();
   bossLastTick = null;
   platform.gameplayStop();
   persistLevel();
@@ -638,7 +661,9 @@ function win() {
   const bossBonus = S.boss ? BOSS_BONUS(save.level) : 0;
   const relayBonus = S.relay ? RELAY_BONUS(save.level, S.relay.totalStages) : 0;
   const total = S.levelCoins + LEVEL_BONUS(save.level) + bossBonus + relayBonus;
-  setTimeout(() => {
+  clearTimeout(winTimer);
+  winTimer = setTimeout(() => {
+    winTimer = null;
     if (S.won) ui.showWin(total, bossBonus || relayBonus, bossBonus ? 'bossBonus' : 'relayBonus');
   }, 500);
 }
@@ -646,13 +671,18 @@ function win() {
 function lose(reason) {
   if (S.won || loseShown) return;
   loseShown = true; S.ropeMode = false;
+  ui.refresh();
   bossLastTick = null;
   S.selected = -1; S.hint = null; S.dirty = true;
   platform.gameplayStop();
   sfx.lose();
   persistLevel();
   ui.refreshBoss(S.boss);
-  setTimeout(() => { if (!S.won && loseShown) ui.showLose(reason); }, 350);
+  clearTimeout(loseTimer);
+  loseTimer = setTimeout(() => {
+    loseTimer = null;
+    if (!S.won && loseShown) ui.showLose(reason);
+  }, 350);
 }
 
 // вызывается из ui: начислить награду и перейти дальше
@@ -717,9 +747,12 @@ export const actions = {
     if (h.ropeSpent) save.ropes = Math.min(MAX_ROPES, (save.ropes || 0) + 1);
     onBossUndo(S.boss, h.movesUsed ?? 0);
     S.selected = -1; S.hint = null; S.barrierLift = null; S.plan = null; S.planIdx = 0; S.planKey = '';
-    layout(); persistLevel();
+    layout();
+    const pending = S.st.tubes.map((tb, i) => (isComplete(tb) && !S.done.has(i) ? i : -1)).filter((i) => i >= 0);
+    if (pending.length) pending.forEach((lane) => depart(lane, { comboAllowed: false }));
+    else persistLevel();
   },
-  restart() { if (!S.busy && !rewardedPending && !hintPending && !isTransitioning()) startLevel(true); },
+  restart() { if (!S.busy && !rewardedPending && !hintPending && !isTransitioning() && !platform.isAdActive()) startLevel(true); },
   restartStage() {
     if (S.busy || rewardedPending || hintPending || isTransitioning() || !S.relay) return;
     const idx = S.relay.stageIndex;
@@ -734,7 +767,7 @@ export const actions = {
     layout(); persistLevel(); ui.refreshRelay(S.relay);
   },
   async hint() {
-    if (S.busy || S.won || S.boss?.failed || rewardedPending || hintPending || isTransitioning()) return;
+    if (S.busy || S.won || S.boss?.failed || rewardedPending || hintPending || isTransitioning() || ui.isOpen()) return;
     hintPending = true; S.ropeMode = false; ui.refresh();
     let solvedMove = null;
     try {
@@ -742,9 +775,10 @@ export const actions = {
     } finally {
       hintPending = false; ui.refresh();
     }
+    if (S.busy || S.won || S.boss?.failed || rewardedPending || isTransitioning() || ui.isOpen()) return;
     if (!solvedMove || !canPour(S.st, solvedMove[0], solvedMove[1])) return ui.toast(t('noHint'));
     await runRewarded(async () => {
-      if (S.busy || S.won || S.boss?.failed || isTransitioning()) return;
+      if (S.busy || S.won || S.boss?.failed || isTransitioning() || ui.isOpen()) return;
       const mv = await nextMoveAsync();
       if (!mv || !canPour(S.st, mv[0], mv[1])) return ui.toast(t('noHint'));
       S.hint = { a: mv[0], b: mv[1], until: performance.now() + 6500 };
@@ -752,10 +786,10 @@ export const actions = {
     });
   },
   async extraLane() {
-    if (S.busy || S.won || S.boss?.failed || rewardedPending || hintPending || isTransitioning()) return;
+    if (S.busy || S.won || S.boss?.failed || rewardedPending || hintPending || isTransitioning() || ui.isOpen()) return;
     if (S.extraUsed) return ui.toast(t('laneUsed'));
     await runRewarded(() => {
-      if (S.busy || S.won || S.boss?.failed || isTransitioning()) return;
+      if (S.busy || S.won || S.boss?.failed || isTransitioning() || ui.isOpen()) return;
       if (S.extraUsed) return ui.toast(t('laneUsed'));
       S.extraUsed = true;
       if (S.relay) S.relay.stageExtraUsed[S.relay.stageIndex] = true;
@@ -855,7 +889,9 @@ function frame(now) {
   } else {
     bossLastTick = null;
   }
-  const brokenOnBoard = hasBroken(S.st);
+  const brokenOnBoard = Array.isArray(S.st?.broken) && S.st.broken.some(
+    (row, i) => !S.done.has(i) && Array.isArray(row) && row.some((brk, j) => brk && j >= (S.st.hidden?.[i] || 0)),
+  );
   const animating = S.moving.length || S.departing.length || S.carriers.length || S.floaters.length || S.sparks.length || S.coinFlights.length || S.landings.length || S.shake || S.hint || S.barrierLift || S.relayTransition || brokenOnBoard || (!save.tutorial && save.level === 1);
   if (!animating && !S.dirty) return;
   S.dirty = false;
@@ -967,8 +1003,16 @@ function frame(now) {
   for (let k = S.moving.length - 1; k >= 0; k--) {
     const m = S.moving[k], e = (now - m.t0) / m.dur;
     if (e < 0) {
-      const p = samplePath(m.path, 0, r);
-      drawCar(g, L, dpr, m.model, m.color, p.x, p.y, p.h, 1, 0, Boolean(m.broken), now, { headlights: !m.broken, night: theme.isNight });
+      const incomingToSource = m.fromLane !== undefined && S.moving.some(
+        (x) => x !== m && now < x.t0 + x.dur && (
+          (x.lane === m.fromLane && x.slot === m.fromSlot)
+          || (x.rope && x.rope.tractorLane === m.fromLane && x.rope.tractorSlot === m.fromSlot)
+        ),
+      );
+      if (!incomingToSource) {
+        const p = samplePath(m.path, 0, r);
+        drawCar(g, L, dpr, m.model, m.color, p.x, p.y, p.h, 1, 0, Boolean(m.broken), now, { headlights: !m.broken, night: theme.isNight });
+      }
       if (m.rope) {
         const tp = samplePath(m.rope.outPath, 0, r);
         drawCar(g, L, dpr, m.rope.tractorModel, m.rope.tractorColor, tp.x, tp.y, tp.h, 1, 0, false, now, { headlights: true, night: theme.isNight });
@@ -977,10 +1021,15 @@ function frame(now) {
     }
     if (e >= 1) {
       S.moving.splice(k, 1);
-      S.reserved.delete(`${m.lane}:${m.slot}`);
+      const stillReserved = (ln, sl) => S.moving.some(
+        (x) => (x.lane === ln && x.slot === sl) || (x.rope && x.rope.tractorLane === ln && x.rope.tractorSlot === sl),
+      );
+      if (!stillReserved(m.lane, m.slot)) S.reserved.delete(`${m.lane}:${m.slot}`);
       S.landings.push({ lane: m.lane, slot: m.slot, t0: now });
       if (m.rope) {
-        S.reserved.delete(`${m.rope.tractorLane}:${m.rope.tractorSlot}`);
+        if (!stillReserved(m.rope.tractorLane, m.rope.tractorSlot)) {
+          S.reserved.delete(`${m.rope.tractorLane}:${m.rope.tractorSlot}`);
+        }
         S.landings.push({ lane: m.rope.tractorLane, slot: m.rope.tractorSlot, t0: now });
       }
       if (!S.moving.some((x) => x.lane === m.lane)) onMoveFinished(m.lane);

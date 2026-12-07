@@ -37,7 +37,10 @@ export function migrate(s, now) {
   out.ropes = (typeof s.v === 'number' && s.v >= 3)
     ? integer(s.ropes, 0, 0, MAX_ROPES)
     : (typeof s.ropes === 'number' ? integer(s.ropes, 1, 0, MAX_ROPES) : 1);
-  out.lastCollect = finite(s.lastCollect, base.lastCollect, 0, at);
+  const maxFutureCollect = at + 30 * 24 * 3600000;
+  out.lastCollect = typeof s.lastCollect === 'number' && Number.isFinite(s.lastCollect) && s.lastCollect >= 0
+    ? (s.lastCollect <= maxFutureCollect ? s.lastCollect : at)
+    : base.lastCollect;
   out.freeCaseAt = finite(s.freeCaseAt, 0, 0, at + FREE_CASE_COOLDOWN_MIN * 60000);
   out.sound = typeof s.sound === 'boolean' ? s.sound : base.sound;
   out.music = typeof s.music === 'boolean' ? s.music : base.music;

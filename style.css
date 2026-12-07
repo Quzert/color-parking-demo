@@ -50,6 +50,7 @@ body[data-theme="pitstop"] { background: radial-gradient(ellipse at 50% 0%, #2a3
 }
 #gv, #coins, .coin-line { display: inline-flex; align-items: center; gap: 5px; }
 #coins.coin-pop { animation: coinPop .2s ease-out; }
+.coin-pending { margin-left: 4px; font-size: 12px; font-weight: 700; color: #80ed99; opacity: .92; }
 @keyframes coinPop { 0%, 100% { transform: scale(1); } 45% { transform: scale(1.13); } }
 #cv { flex: 1; width: 100%; min-height: 0; display: block; touch-action: pinch-zoom; }
 #cv:focus-visible { outline: 3px solid #ffe066; outline-offset: -3px; }
@@ -187,9 +188,10 @@ h2 { font-size: 22px; }
   button.sm { min-width: 44px; padding: 0 6px; font-size: 19px; }
   button.nav { min-width: 58px; }
   #bar { gap: 6px; }
-  #bar.has-rope { gap: 4px; }
-  #bar.has-rope button.sm { min-width: 38px; padding: 0 4px; font-size: 18px; }
-  #bar.has-rope button.nav { min-width: 52px; padding: 0 6px; }
+  #bar.has-rope { gap: 4px; padding-left: calc(6px + env(safe-area-inset-left)); padding-right: calc(6px + env(safe-area-inset-right)); }
+  #bar.has-rope button.sm { min-width: 36px; padding: 0 4px; font-size: 17px; }
+  #bar.has-rope button.nav { min-width: 48px; padding: 0 5px; }
+  .coin-pending { font-size: 11px; margin-left: 3px; }
   #top { gap: 6px; padding-left: calc(10px + env(safe-area-inset-left)); padding-right: calc(10px + env(safe-area-inset-right)); }
   #lvl { font-size: 18px; }
   #lvlRow { gap: 4px; }
