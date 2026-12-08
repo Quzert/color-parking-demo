@@ -63,6 +63,7 @@ const S = {
     m_taxi: 'Такси', m_wagon: 'Универсал', m_business: 'Бизнес-седан', m_suv: 'Внедорожник', m_muscle: 'Маслкар',
     m_police: 'Полиция', m_sport: 'Спорткар', m_limo: 'Лимузин', m_cabrio: 'Ретро-кабриолет', m_rally: 'Раллийная',
     m_super: 'Суперкар', m_hyper: 'Гиперкар', m_gold: 'Золотой болид',
+    m_icecream: 'Фургон мороженого', m_ambulance: 'Скорая помощь', m_towtruck: 'Эвакуатор', m_buggy: 'Багги', m_firetruck: 'Пожарная машина', m_monster: 'Монстр-трак',
   },
   en: {
     title: 'Color Parking', level: 'Level', win: 'Parking cleared!', next: 'Next', x2: '×2', earned: 'Earned',
@@ -128,6 +129,7 @@ const S = {
     m_taxi: 'Taxi', m_wagon: 'Station Wagon', m_business: 'Executive Sedan', m_suv: 'Off-roader', m_muscle: 'Muscle Car',
     m_police: 'Police Car', m_sport: 'Sports Coupe', m_limo: 'Limousine', m_cabrio: 'Retro Convertible', m_rally: 'Rally Car',
     m_super: 'Supercar', m_hyper: 'Hypercar', m_gold: 'Golden Racer',
+    m_icecream: 'Ice Cream Van', m_ambulance: 'Ambulance', m_towtruck: 'Tow Truck', m_buggy: 'Dune Buggy', m_firetruck: 'Fire Truck', m_monster: 'Monster Truck',
   },
   tr: {
     title: 'Renkli Otopark', level: 'Seviye', win: 'Otopark temizlendi!', next: 'Devam', x2: '×2', earned: 'Kazanılan',
@@ -193,6 +195,7 @@ const S = {
     m_taxi: 'Taksi', m_wagon: 'Station Wagon', m_business: 'Makam Sedanı', m_suv: 'Arazi Aracı', m_muscle: 'Muscle Car',
     m_police: 'Polis Arabası', m_sport: 'Spor Coupe', m_limo: 'Limuzin', m_cabrio: 'Retro Cabrio', m_rally: 'Ralli Arabası',
     m_super: 'Süper Araba', m_hyper: 'Hiper Araba', m_gold: 'Altın Yarışçı',
+    m_icecream: 'Dondurma Arabası', m_ambulance: 'Ambulans', m_towtruck: 'Çekici', m_buggy: 'Buggy', m_firetruck: 'İtfaiye Aracı', m_monster: 'Canavar Kamyon',
   },
 };
 const RU_LIKE = ['ru', 'uk', 'be', 'kk', 'uz'];

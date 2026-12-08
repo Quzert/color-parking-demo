@@ -7,7 +7,11 @@ export const MODEL_IDS = [
   'business', 'suv', 'muscle', 'police',
   'sport', 'limo', 'cabrio', 'rally',
   'super', 'hyper', 'gold',
+  'icecream', 'ambulance', 'towtruck', 'buggy', 'firetruck', 'monster',
 ];
+
+// Спецмашины без собственного векторного арта: пока грузится AI-спрайт, рисуется близкий по силуэту силуэт
+const SVG_FALLBACK = { icecream: 'van', ambulance: 'van', towtruck: 'pickup', buggy: 'rally', firetruck: 'limo', monster: 'suv' };
 
 // ---------- color helpers ----------
 function parseHex(hex) {
@@ -562,7 +566,7 @@ const MODELS = {
 
 export function svgFor(id, hex) {
   const P = palette(hex);
-  const draw = MODELS[id] || MODELS.sedan;
+  const draw = MODELS[id] || MODELS[SVG_FALLBACK[id]] || MODELS.sedan;
   return wrap(draw(P), 100, 200, P);
 }
 

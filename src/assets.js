@@ -1,9 +1,10 @@
-const ALL_18_MODELS = [
+const ALL_MODELS = [
   'sedan', 'hatch', 'van', 'pickup', 'crossover', 'taxi', 'wagon', 'business',
   'suv', 'muscle', 'police', 'sport', 'limo', 'cabrio', 'rally', 'super', 'hyper', 'gold',
+  'icecream', 'ambulance', 'towtruck', 'buggy', 'firetruck', 'monster',
 ];
-export const AI_TOP_MODELS = new Set(ALL_18_MODELS);
-export const AI_SHOWROOM_MODELS = new Set(ALL_18_MODELS);
+export const AI_TOP_MODELS = new Set(ALL_MODELS);
+export const AI_SHOWROOM_MODELS = new Set(ALL_MODELS);
 export const AI_CASES = {
   free: 'assets/cases/free.webp',
   common: 'assets/cases/common.webp',
